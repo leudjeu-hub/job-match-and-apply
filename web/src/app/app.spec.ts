@@ -2843,4 +2843,14 @@ describe('App', () => {
     fixture.destroy();
   });
 
+  it('takes the portal access state from the server runtime status, not from the redacted config', async () => {
+    const fixture = TestBed.createComponent(App); fixture.detectChanges(); await fixture.whenStable();
+    const component = fixture.componentInstance;
+    component.mcpRuntime = { contract: 'job-search-mcp-runtime-status', contractVersion: '1.0', mode: 'stdio', state: 'ready_to_connect', launchValidated: true, connected: false, portalAccess: 'enabled', note: '' };
+    expect(component.overviewState().status.portalsOpen).toBe(true);
+    component.mcpRuntime = { ...component.mcpRuntime, portalAccess: 'disabled' };
+    expect(component.overviewState().status.portalsOpen).toBe(false);
+    fixture.destroy();
+  });
+
 });
