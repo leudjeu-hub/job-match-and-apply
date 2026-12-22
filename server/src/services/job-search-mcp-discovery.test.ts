@@ -1,3 +1,6 @@
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { defaultConfig } from '../config/defaults.js';
 
@@ -47,6 +50,25 @@ describe('job-search MCP runtime selection', () => {
     expect(candidates).toHaveLength(1);
     expect(candidates[0]).toMatchObject({ runtimeTarget: 'darwin', available: false, active: false });
     expect(runtimeDiscovery.windowsPathToWsl).not.toHaveBeenCalled();
+  });
+
+  it('offers only the container venv on Linux and validates it once installed', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mcp-linux-'));
+    try {
+      expect(await discoverJobSearchMcpRuntimes(structuredClone(defaultConfig), root, 'linux'))
+        .toEqual([expect.objectContaining({ runtimeTarget: 'linux', available: false, active: false })]);
+      const bin = join(root, 'integrations', 'job-search-mcp', '.venv-linux', 'bin');
+      await mkdir(bin, { recursive: true });
+      await mkdir(join(root, '.local-data', 'mcp-state'), { recursive: true });
+      await writeFile(join(bin, 'job-search-mcp'), '#!/bin/sh\n', { mode: 0o755 });
+      const [candidate] = await discoverJobSearchMcpRuntimes(structuredClone(defaultConfig), root, 'linux');
+      expect(candidate).toMatchObject({ runtimeTarget: 'linux', available: true });
+      const settings = await buildJobSearchMcpRuntimeSettings('linux', structuredClone(defaultConfig), root);
+      expect(settings).toMatchObject({ mode: 'stdio', runtimeTarget: 'linux', args: [] });
+      expect(runtimeDiscovery.windowsPathToWsl).not.toHaveBeenCalled();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it('refuses to select the macOS runtime while its venv is missing', async () => {

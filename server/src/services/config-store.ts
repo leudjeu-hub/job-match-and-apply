@@ -30,9 +30,14 @@ interface ConfigEnvelopeV3 {
   encryptedIdentities: { algorithm: 'aes-256-gcm'; iv: string; tag: string; ciphertext: string };
 }
 
-/** Ob ein gespeicherter MCP-Startvertrag auf diesem Host ausführbar ist: macOS-Venv nur auf macOS, Windows/WSL nur unter Windows. */
-export function launchFitsHost(runtimeTarget: 'windows' | 'wsl' | 'darwin', platform: NodeJS.Platform): boolean {
-  return runtimeTarget === 'darwin' ? platform === 'darwin' : platform === 'win32';
+/**
+ * Ob ein gespeicherter MCP-Startvertrag auf diesem Host ausführbar ist: macOS-Venv nur auf macOS,
+ * Linux-Venv (Docker) nur unter Linux, Windows/WSL nur unter Windows.
+ */
+export function launchFitsHost(runtimeTarget: 'windows' | 'wsl' | 'darwin' | 'linux', platform: NodeJS.Platform): boolean {
+  if (runtimeTarget === 'darwin') return platform === 'darwin';
+  if (runtimeTarget === 'linux') return platform === 'linux';
+  return platform === 'win32';
 }
 
 export class JsonConfigStore implements ConfigStore {
@@ -41,7 +46,10 @@ export class JsonConfigStore implements ConfigStore {
   constructor(
     private readonly filePath = resolve(process.cwd(), '..', '.local-data', 'config.json'),
     keyPath?: string,
-    private readonly platform: NodeJS.Platform = process.platform
+    private readonly platform: NodeJS.Platform = process.platform,
+    // Docker setzt JOB_SEARCH_MCP_LAUNCH_FILE auf den im Image mitgelieferten Linux-Startvertrag; sonst gilt
+    // der vom Setup-Skript in .local-data geschriebene Vertrag.
+    private readonly launchFilePath = process.env.JOB_SEARCH_MCP_LAUNCH_FILE || resolve(dirname(filePath), 'job-search-mcp-launch.json')
   ) { this.keyPath = keyPath ?? `${filePath}.key`; }
 
   async load(): Promise<AppConfig> { return (await this.loadSnapshot()).config; }
@@ -162,15 +170,20 @@ export class JsonConfigStore implements ConfigStore {
     };
     if (normalized.mcp.mode !== 'demo' || normalized.mcp.command !== defaultConfig.mcp.command) return normalized;
     try {
-      const value = JSON.parse(await readFile(resolve(dirname(this.filePath), 'job-search-mcp-launch.json'), 'utf8')) as Record<string, unknown>;
+      const value = JSON.parse(await readFile(this.launchFilePath, 'utf8')) as Record<string, unknown>;
       const launch = parseJobSearchMcpLaunch(value);
       // Der Startvertrag liegt in .local-data, das sich Mac-Start und Docker teilen. Ein macOS-Vertrag
       // ist im Linux-Container nicht ausführbar (und umgekehrt): dann bleibt der Demo-Modus aktiv.
       if (!launchFitsHost(launch.runtimeTarget, this.platform)) return normalized;
+      // Die Portal-Freigabe ist eine Entscheidung des Nutzers, nicht des Hosts: Wurde sie mit der Runtime eines
+      // anderen Hosts gespeichert (Mac-Start vs. Docker teilen config.json), gilt sie hier weiter.
+      const storedPortalAccess = foreignRuntime ? stored.env.ALLOW_EXTERNAL_PORTALS : undefined;
+      const env = storedPortalAccess === '0' || storedPortalAccess === '1'
+        ? { ...launch.env, ALLOW_EXTERNAL_PORTALS: storedPortalAccess } : launch.env;
       return { ...normalized, mcp: {
         ...normalized.mcp, mode: 'stdio', executionIsolation: 'trusted-host', runtimeTarget: launch.runtimeTarget,
         ...(launch.distribution ? { distribution: launch.distribution } : {}), command: launch.command,
-        args: launch.args, env: launch.env
+        args: launch.args, env
       } };
     } catch { return normalized; }
   }

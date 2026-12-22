@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { z } from 'zod';
-import { inspectTrustedHostMcpRuntime } from '../../adapters/mcp-job-source.js';
+import { inspectTrustedHostMcpRuntime, McpJobSourceAdapter } from '../../adapters/mcp-job-source.js';
 import type { SearchPreferenceMatch } from '../../domain/models.js';
 import { createIncognitoIdentity } from '../../services/identity-service.js';
 import { matchJob } from '../../services/match-service.js';
@@ -16,6 +16,10 @@ import {
   publicConfigView, withServerOwnedIntegrationSettings,
 } from '../app-support.js';
 import type { AppContext } from '../app-context.js';
+
+/** Austauschbar für Tests; startet den MCP nur für Handshake und Werkzeugliste. */
+export let probeMcpConnection = (settings: ConstructorParameters<typeof McpJobSourceAdapter>[0]) => new McpJobSourceAdapter(settings).probe();
+export function setMcpConnectionProbeForTests(probe: typeof probeMcpConnection): void { probeMcpConnection = probe; }
 
 export function registerSearchRoutes(app: Express, ctx: AppContext): void {
   const {
@@ -97,6 +101,15 @@ export function registerSearchRoutes(app: Express, ctx: AppContext): void {
       return;
     }
     const status = await inspectTrustedHostMcpRuntime(config.mcp);
+    if (status.state === 'ready_to_connect') {
+      try {
+        const { toolCount } = await probeMcpConnection(config.mcp);
+        status.connected = true;
+        status.note = `Live verbunden: MCP-Handshake erfolgreich, ${toolCount} Werkzeuge verfügbar.`;
+      } catch (error) {
+        status.note = `Startpfad validiert, aber die Live-Verbindung ist fehlgeschlagen: ${error instanceof Error ? error.message.slice(0, 160) : 'unbekannter Fehler'}`;
+      }
+    }
     response.status(status.state === 'invalid' ? 503 : 200).json({ ...status, portalAccess });
   }));
 
@@ -111,7 +124,7 @@ export function registerSearchRoutes(app: Express, ctx: AppContext): void {
 
   app.post('/api/sources/runtime/select', asyncRoute(async (request, response) => {
     const input = z.object({
-      runtimeTarget: z.enum(['windows', 'wsl', 'darwin']), confirmed: z.literal(true), expectedRevision: z.number().int().nonnegative(),
+      runtimeTarget: z.enum(['windows', 'wsl', 'darwin', 'linux']), confirmed: z.literal(true), expectedRevision: z.number().int().nonnegative(),
     }).strict().parse(request.body);
     const projectRoot = resolve(process.cwd(), '..');
     const saved = await store.compareAndSave(input.expectedRevision, async (config) => {

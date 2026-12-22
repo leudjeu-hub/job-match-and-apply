@@ -1,0 +1,11 @@
+{
+  "contractVersion": "1.0",
+  "executionIsolation": "trusted-host",
+  "runtimeTarget": "linux",
+  "command": "/app/integrations/job-search-mcp/.venv-linux/bin/job-search-mcp",
+  "args": [],
+  "env": {
+    "ALLOW_EXTERNAL_PORTALS": "0",
+    "JOB_MCP_STATE_DIR": "/app/.local-data/mcp-state"
+  }
+}
