@@ -7,14 +7,14 @@ type McpSettings = AppConfig['mcp'];
 
 /**
  * Actively discovers the job-search MCP in the supported trusted-host runtimes — on Windows the native
- * venv and the WSL venv, on macOS the native venv — so the user can see which are installed/valid and
+ * venv and the WSL venv, on macOS the native venv, in the Linux container its own venv — so the user can see which are installed/valid and
  * switch between them.
  * Each candidate is validated with the same launch-path contract the runtime status endpoint uses;
  * a candidate that fails validation (missing venv, stale path) is reported as unavailable rather than
  * throwing, so one broken runtime never hides the other.
  */
 export interface JobSearchMcpRuntimeCandidate {
-  runtimeTarget: 'windows' | 'wsl' | 'darwin';
+  runtimeTarget: 'windows' | 'wsl' | 'darwin' | 'linux';
   available: boolean;
   active: boolean;
   distribution?: string;
@@ -64,7 +64,19 @@ function darwinCandidateSettings(projectRoot: string, env: Readonly<Record<strin
   };
 }
 
-const RUNTIME_LABEL: Record<'windows' | 'wsl' | 'darwin', string> = { windows: 'native', wsl: 'WSL', darwin: 'macOS' };
+function linuxCandidateSettings(projectRoot: string, env: Readonly<Record<string, string>>): McpSettings {
+  return {
+    mode: 'stdio', executionIsolation: 'trusted-host', runtimeTarget: 'linux',
+    command: posix.join(projectRoot, 'integrations', 'job-search-mcp', '.venv-linux', 'bin', 'job-search-mcp'),
+    args: [],
+    env: {
+      ALLOW_EXTERNAL_PORTALS: env.ALLOW_EXTERNAL_PORTALS ?? '0',
+      JOB_MCP_STATE_DIR: posix.join(projectRoot, '.local-data', 'mcp-state'),
+    },
+  };
+}
+
+const RUNTIME_LABEL: Record<'windows' | 'wsl' | 'darwin' | 'linux', string> = { windows: 'native', wsl: 'WSL', darwin: 'macOS', linux: 'Linux' };
 
 function isActive(config: McpSettings, candidate: McpSettings): boolean {
   return config.mode === 'stdio' && config.runtimeTarget === candidate.runtimeTarget && config.command === candidate.command;
@@ -75,7 +87,7 @@ async function evaluate(
 ): Promise<JobSearchMcpRuntimeCandidate> {
   const status = await inspectTrustedHostMcpRuntime(candidate, projectRoot);
   return {
-    runtimeTarget: candidate.runtimeTarget as 'windows' | 'wsl' | 'darwin',
+    runtimeTarget: candidate.runtimeTarget as 'windows' | 'wsl' | 'darwin' | 'linux',
     available: status.state === 'ready_to_connect', active,
     ...(candidate.distribution ? { distribution: candidate.distribution } : {}),
     note: status.note,
@@ -84,13 +96,15 @@ async function evaluate(
 
 /** Build the validated launch settings for a chosen runtime, or throw if it is not available. */
 export async function buildJobSearchMcpRuntimeSettings(
-  runtimeTarget: 'windows' | 'wsl' | 'darwin', config: AppConfig, projectRoot: string,
+  runtimeTarget: 'windows' | 'wsl' | 'darwin' | 'linux', config: AppConfig, projectRoot: string,
 ): Promise<McpSettings> {
   const distribution = config.mcp.distribution && isSafeWslDistribution(config.mcp.distribution) ? config.mcp.distribution : 'Ubuntu';
   let candidate: McpSettings;
   try {
     candidate = runtimeTarget === 'darwin'
       ? darwinCandidateSettings(projectRoot, config.mcp.env)
+      : runtimeTarget === 'linux'
+        ? linuxCandidateSettings(projectRoot, config.mcp.env)
       : runtimeTarget === 'windows'
         ? nativeCandidateSettings(projectRoot, config.mcp.env)
         : await wslCandidateSettings(projectRoot, distribution, config.mcp.env);
@@ -113,6 +127,11 @@ export async function discoverJobSearchMcpRuntimes(
     // On a Mac only the native macOS venv can run; Windows and WSL candidates would only report noise.
     const darwin = darwinCandidateSettings(projectRoot, config.mcp.env);
     return [await evaluate(darwin, projectRoot, isActive(config.mcp, darwin))];
+  }
+  if (platform === 'linux') {
+    // Im Linux-Container (Docker) läuft nur die dort gebaute Venv .venv-linux.
+    const linux = linuxCandidateSettings(projectRoot, config.mcp.env);
+    return [await evaluate(linux, projectRoot, isActive(config.mcp, linux))];
   }
   const results: JobSearchMcpRuntimeCandidate[] = [];
   const native = nativeCandidateSettings(projectRoot, config.mcp.env);

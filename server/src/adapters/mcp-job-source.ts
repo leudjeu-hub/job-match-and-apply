@@ -36,7 +36,7 @@ export interface McpRuntimeStatus {
   contractVersion: '1.0';
   mode: 'stdio';
   state: 'ready_to_connect' | 'invalid';
-  runtimeTarget?: 'windows' | 'wsl' | 'darwin';
+  runtimeTarget?: 'windows' | 'wsl' | 'darwin' | 'linux';
   distribution?: string;
   launchValidated: boolean;
   /** Ob externe Portale freigegeben sind (ALLOW_EXTERNAL_PORTALS=1); vom Endpunkt ergänzt. */

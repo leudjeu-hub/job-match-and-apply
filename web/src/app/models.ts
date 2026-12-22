@@ -187,7 +187,7 @@ export interface McpRuntimeStatus {
 }
 
 /** Laufzeit des job-search-mcp: native Windows-Venv, WSL-Venv oder native macOS-Venv. */
-export type JobSearchMcpRuntimeTarget = 'windows' | 'wsl' | 'darwin';
+export type JobSearchMcpRuntimeTarget = 'windows' | 'wsl' | 'darwin' | 'linux';
 
 export interface JobSearchMcpRuntimeCandidate {
   runtimeTarget: JobSearchMcpRuntimeTarget;

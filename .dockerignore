@@ -4,6 +4,7 @@
 **/dist
 **/.venv
 **/.venv-wsl
+**/.venv-linux
 **/__pycache__
 .git
 .local-data

@@ -48,6 +48,14 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && npm install -g --no-audit --no-fund "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
  && claude --version
+# Jobsuche: job-search-mcp in einer eigenen Linux-Venv (.venv-linux; die macOS-Venv .venv wird nicht
+# ins Image kopiert) plus die Systembibliotheken für den Camoufox-Browser. Vor dem übrigen Quellcode,
+# damit Codeänderungen diese Schicht nicht neu bauen.
+COPY integrations/job-search-mcp integrations/job-search-mcp
+RUN python -m venv integrations/job-search-mcp/.venv-linux \
+ && integrations/job-search-mcp/.venv-linux/bin/pip install --no-cache-dir --disable-pip-version-check ./integrations/job-search-mcp \
+ && integrations/job-search-mcp/.venv-linux/bin/python -m playwright install-deps firefox \
+ && rm -rf /var/lib/apt/lists/*
 COPY . .
 RUN test -f integrations/bewerbungs-schreib-assistent/SKILL.md \
  || (echo "Submodules fehlen: vorher 'git submodule update --init --recursive' ausführen." >&2 && exit 1)
@@ -58,8 +66,11 @@ RUN useradd --create-home --uid 1000 app \
  && chown -R app:app /app/.local-data /app/.application-work
 ENV PORT=3000 \
     ALLOW_EXTERNAL_PORTALS=0 \
-    HOME=/home/app
+    HOME=/home/app \
+    JOB_SEARCH_MCP_LAUNCH_FILE=/app/docker/job-search-mcp-launch.linux.json
 USER app
+# Camoufox-Browser in den Cache des Nutzers "app" laden (gehört zur Jobsuche, nicht zu den Agenten).
+RUN /app/integrations/job-search-mcp/.venv-linux/bin/python -m camoufox fetch
 WORKDIR /app/server
 # node selbst ist PID-1-Kind von tini (compose: init: true) und bekommt SIGTERM direkt.
 CMD ["node", "--import", "tsx", "src/index.ts"]

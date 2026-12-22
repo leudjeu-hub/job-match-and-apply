@@ -70,6 +70,32 @@ describe('JsonConfigStore', () => {
     expect((await new JsonConfigStore(path, resolve(directory, 'identity.key'), 'darwin').load()).mcp).toMatchObject({ mode: 'stdio', runtimeTarget: 'darwin' });
   });
 
+  it('applies the Docker Linux launch contract on Linux and keeps the portal decision saved on the Mac', async () => {
+    directory = await mkdtemp(resolve(tmpdir(), 'config-store-'));
+    const path = resolve(directory, 'config.json');
+    const launchFile = resolve(directory, 'image-launch.linux.json');
+    const command = '/app/integrations/job-search-mcp/.venv-linux/bin/job-search-mcp';
+    await writeFile(launchFile, JSON.stringify({
+      contractVersion: '1.0', executionIsolation: 'trusted-host', runtimeTarget: 'linux', command, args: [],
+      env: { ALLOW_EXTERNAL_PORTALS: '0', JOB_MCP_STATE_DIR: '/app/.local-data/mcp-state' }
+    }), 'utf8');
+    const macConfig = structuredClone(defaultConfig);
+    macConfig.mcp = {
+      ...macConfig.mcp, mode: 'stdio', runtimeTarget: 'darwin',
+      command: '/Users/alex/repo/integrations/job-search-mcp/.venv/bin/job-search-mcp', args: [],
+      env: { ALLOW_EXTERNAL_PORTALS: '1', JOB_MCP_STATE_DIR: '/Users/alex/repo/.local-data/mcp-state' }
+    };
+    await writeFile(path, JSON.stringify(macConfig), 'utf8');
+    const inContainer = await new JsonConfigStore(path, resolve(directory, 'identity.key'), 'linux', launchFile).load();
+    expect(inContainer.mcp).toMatchObject({
+      mode: 'stdio', runtimeTarget: 'linux', command,
+      env: { ALLOW_EXTERNAL_PORTALS: '1', JOB_MCP_STATE_DIR: '/app/.local-data/mcp-state' }
+    });
+    // Auf dem Mac ist derselbe Linux-Vertrag nicht ausführbar.
+    expect((await new JsonConfigStore(path, resolve(directory, 'identity.key'), 'darwin', launchFile).load()).mcp)
+      .toMatchObject({ runtimeTarget: 'darwin' });
+  });
+
   it('ignores a Windows or WSL launch contract outside Windows', async () => {
     directory = await mkdtemp(resolve(tmpdir(), 'config-store-'));
     const path = resolve(directory, 'config.json');

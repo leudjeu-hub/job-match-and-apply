@@ -6,7 +6,7 @@ import { posix, win32 } from 'node:path';
 export const JOB_SEARCH_MCP_LAUNCH_CONTRACT_VERSION = '1.0';
 
 /**
- * @typedef {{contractVersion:'1.0', executionIsolation:'trusted-host', runtimeTarget:'windows'|'wsl'|'darwin', distribution?:string, command:string, args:string[], env:Record<string,string>}} JobSearchMcpLaunch
+ * @typedef {{contractVersion:'1.0', executionIsolation:'trusted-host', runtimeTarget:'windows'|'wsl'|'darwin'|'linux', distribution?:string, command:string, args:string[], env:Record<string,string>}} JobSearchMcpLaunch
  */
 
 const DISTRIBUTION = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
@@ -51,10 +51,11 @@ export function parseJobSearchMcpLaunch(value) {
   if (Object.keys(input).some((key) => !allowedKeys.has(key))) fail('job_search_mcp_launch_unknown_property');
   if (input.contractVersion !== JOB_SEARCH_MCP_LAUNCH_CONTRACT_VERSION) fail('job_search_mcp_launch_version_unsupported');
   if (input.executionIsolation !== 'trusted-host') fail('job_search_mcp_requires_trusted_host');
-  if (input.runtimeTarget !== 'windows' && input.runtimeTarget !== 'wsl' && input.runtimeTarget !== 'darwin') {
+  if (input.runtimeTarget !== 'windows' && input.runtimeTarget !== 'wsl' && input.runtimeTarget !== 'darwin' && input.runtimeTarget !== 'linux') {
     fail('job_search_mcp_runtime_target_invalid');
   }
-  const isAbsoluteCommand = input.runtimeTarget === 'darwin' ? posix.isAbsolute : win32.isAbsolute;
+  const posixTarget = input.runtimeTarget === 'darwin' || input.runtimeTarget === 'linux';
+  const isAbsoluteCommand = posixTarget ? posix.isAbsolute : win32.isAbsolute;
   if (typeof input.command !== 'string' || Buffer.byteLength(input.command) > 4_096 || !isAbsoluteCommand(input.command)) {
     fail('job_search_mcp_command_must_be_absolute');
   }
@@ -71,13 +72,14 @@ export function parseJobSearchMcpLaunch(value) {
 
   /** @type {string | undefined} */
   let distribution;
-  if (input.runtimeTarget === 'darwin') {
-    // Native macOS: the venv entry point itself, no wrapper, no WSL bridge.
+  if (posixTarget) {
+    // Native macOS or Linux (Docker): the venv entry point itself, no wrapper, no WSL bridge.
+    const label = input.runtimeTarget === 'darwin' ? 'darwin' : 'linux';
     if (input.distribution !== undefined || posix.basename(input.command) !== 'job-search-mcp' || args.length !== 0) {
-      fail('job_search_mcp_darwin_launch_invalid');
+      fail(`job_search_mcp_${label}_launch_invalid`);
     }
     if (env.WSLENV !== undefined || typeof env.JOB_MCP_STATE_DIR !== 'string'
-      || !posix.isAbsolute(env.JOB_MCP_STATE_DIR)) fail('job_search_mcp_darwin_environment_invalid');
+      || !posix.isAbsolute(env.JOB_MCP_STATE_DIR)) fail(`job_search_mcp_${label}_environment_invalid`);
     if (Object.keys(env).some((key) => key !== 'ALLOW_EXTERNAL_PORTALS' && key !== 'JOB_MCP_STATE_DIR')) {
       fail('job_search_mcp_environment_key_forbidden');
     }
@@ -111,7 +113,7 @@ export function parseJobSearchMcpLaunch(value) {
   return /** @type {JobSearchMcpLaunch} */ ({
     contractVersion: JOB_SEARCH_MCP_LAUNCH_CONTRACT_VERSION,
     executionIsolation: /** @type {'trusted-host'} */ ('trusted-host'),
-    runtimeTarget: /** @type {'windows'|'wsl'|'darwin'} */ (input.runtimeTarget),
+    runtimeTarget: /** @type {'windows'|'wsl'|'darwin'|'linux'} */ (input.runtimeTarget),
     ...(distribution ? { distribution } : {}),
     command: input.command,
     args,
@@ -160,9 +162,11 @@ export async function validateJobSearchMcpRuntime(value, options) {
   const launch = parseJobSearchMcpLaunch(value);
   const canonical = options.realpath ?? realpath;
   const canAccess = options.access ?? ((path) => access(path, fsConstants.X_OK));
-  if (launch.runtimeTarget === 'darwin') {
+  if (launch.runtimeTarget === 'darwin' || launch.runtimeTarget === 'linux') {
+    // macOS nutzt die Venv .venv, der Linux-Container eine eigene .venv-linux (beide im Integrationsordner).
+    const venvName = launch.runtimeTarget === 'darwin' ? '.venv' : '.venv-linux';
     const integrationRoot = posix.resolve(options.projectRoot, 'integrations', 'job-search-mcp');
-    const allowedRoot = posix.join(integrationRoot, '.venv', 'bin');
+    const allowedRoot = posix.join(integrationRoot, venvName, 'bin');
     const runtimeRoot = posix.resolve(options.projectRoot, '.local-data');
     const expectedStateRoot = posix.join(runtimeRoot, 'mcp-state');
     if (posix.resolve(launch.env.JOB_MCP_STATE_DIR) !== expectedStateRoot) {
@@ -172,7 +176,7 @@ export async function validateJobSearchMcpRuntime(value, options) {
       canonical(launch.command), canonical(allowedRoot), canonical(integrationRoot),
       canonical(runtimeRoot), canonical(expectedStateRoot)
     ]);
-    if (rootReal !== posix.join(integrationReal, '.venv', 'bin')) fail('job_search_mcp_darwin_venv_realpath_invalid');
+    if (rootReal !== posix.join(integrationReal, venvName, 'bin')) fail(`job_search_mcp_${launch.runtimeTarget}_venv_realpath_invalid`);
     if (commandReal !== posix.join(rootReal, 'job-search-mcp')) fail('job_search_mcp_executable_outside_allowed_venv');
     if (stateReal !== posix.join(runtimeReal, 'mcp-state')) fail('job_search_mcp_state_dir_realpath_invalid');
     await canAccess(commandReal);
@@ -239,13 +243,13 @@ export async function validateJobSearchMcpRuntime(value, options) {
 
 /** @param {Record<string, unknown>} settings @param {string} projectRoot */
 export function launchFromMcpSettings(settings, projectRoot) {
-  const darwin = settings.runtimeTarget === 'darwin';
-  const paths = darwin ? posix : win32;
+  const posixTarget = settings.runtimeTarget === 'darwin' || settings.runtimeTarget === 'linux';
+  const paths = posixTarget ? posix : win32;
   const command = typeof settings.command === 'string' && paths.isAbsolute(settings.command)
     ? settings.command : paths.resolve(projectRoot, String(settings.command ?? ''));
   const args = Array.isArray(settings.args) ? settings.args : [];
   const commandName = executableName(command);
-  const runtimeTarget = settings.runtimeTarget === 'windows' || settings.runtimeTarget === 'wsl' || darwin
+  const runtimeTarget = settings.runtimeTarget === 'windows' || settings.runtimeTarget === 'wsl' || posixTarget
     ? settings.runtimeTarget : commandName === 'wsl' ? 'wsl' : 'windows';
   const distribution = runtimeTarget === 'wsl'
     ? (settings.distribution ?? (args[0] === '-d' ? args[1] : undefined)) : undefined;

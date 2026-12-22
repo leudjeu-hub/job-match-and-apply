@@ -228,7 +228,7 @@ export class App implements OnInit, OnDestroy {
     });
   }
   mcpRuntimeLabelFor(target: JobSearchMcpRuntimeTarget): string {
-    return ({ windows: 'Nativ (Windows)', wsl: 'WSL (Ubuntu)', darwin: 'Nativ (macOS)' } as const)[target];
+    return ({ windows: 'Nativ (Windows)', wsl: 'WSL (Ubuntu)', darwin: 'Nativ (macOS)', linux: 'Docker (Linux)' } as const)[target];
   }
 
   /** Daten der Startseite: nächster Schritt, Pipeline, Suchprofil und Systemstatus. */
