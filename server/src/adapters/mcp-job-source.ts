@@ -39,6 +39,8 @@ export interface McpRuntimeStatus {
   runtimeTarget?: 'windows' | 'wsl' | 'darwin';
   distribution?: string;
   launchValidated: boolean;
+  /** Ob externe Portale freigegeben sind (ALLOW_EXTERNAL_PORTALS=1); vom Endpunkt ergänzt. */
+  portalAccess?: 'enabled' | 'disabled';
   /** Launch validation is not protocol connectivity; /api/sources proves the latter. */
   connected: false;
   note: string;

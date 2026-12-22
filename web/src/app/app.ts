@@ -256,7 +256,8 @@ export class App implements OnInit, OnDestroy {
       },
       status: {
         mcpConnected: this.mcpRuntime?.connected === true || this.sources.some((source) => source.kind === 'mcp' && source.connected),
-        portalsOpen: this.config?.mcp.env['ALLOW_EXTERNAL_PORTALS'] === '1',
+        // Die Konfiguration im Browser ist redigiert; der Zustand kommt aus dem Runtime-Status des Servers.
+        portalsOpen: this.mcpRuntime?.portalAccess === 'enabled',
         aiProviderReady: this.agents.agentProviders.some((provider) => provider.available),
       },
       profile: {

@@ -44,8 +44,20 @@ describe('API', () => {
       .expect(200);
     expect(response.body).toMatchObject({
       contract: 'job-search-mcp-runtime-status', contractVersion: '1.0', mode: 'demo',
-      state: 'demo', launchValidated: false, connected: false
+      state: 'demo', launchValidated: false, connected: false, portalAccess: 'disabled'
     });
+  });
+
+  it('reports portal access as a state without exposing environment values', async () => {
+    const config = structuredClone(defaultConfig);
+    config.mcp = { ...config.mcp, mode: 'stdio', runtimeTarget: 'windows', command: 'C:\\synthetic\\job-search-mcp.exe', args: [],
+      env: { ALLOW_EXTERNAL_PORTALS: '1', JOB_MCP_STATE_DIR: 'private-runtime-location' } };
+    const enabled = await request(createApp(new MemoryConfigStore(config))).get('/api/sources/runtime');
+    expect(enabled.body.portalAccess).toBe('enabled');
+    expect(JSON.stringify(enabled.body)).not.toContain('private-runtime-location');
+    config.mcp.env.ALLOW_EXTERNAL_PORTALS = '0';
+    const disabled = await request(createApp(new MemoryConfigStore(config))).get('/api/sources/runtime');
+    expect(disabled.body.portalAccess).toBe('disabled');
   });
 
   it('does not return configured MCP environment values to Angular or portable exports', async () => {

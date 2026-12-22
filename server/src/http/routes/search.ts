@@ -85,16 +85,19 @@ export function registerSearchRoutes(app: Express, ctx: AppContext): void {
 
   app.get('/api/sources/runtime', asyncRoute(async (_request, response) => {
     const config = await store.load();
+    // Nur der Zustand (frei/gesperrt) wird gemeldet, nie Umgebungswerte; ändern lässt er sich weiterhin
+    // ausschließlich über den bestätigten Endpunkt für den Portalzugriff.
+    const portalAccess = config.mcp.mode === 'stdio' && config.mcp.env.ALLOW_EXTERNAL_PORTALS === '1' ? 'enabled' : 'disabled';
     if (config.mcp.mode === 'demo') {
       response.json({
         contract: 'job-search-mcp-runtime-status', contractVersion: '1.0', mode: 'demo',
-        state: 'demo', launchValidated: false, connected: false,
+        state: 'demo', launchValidated: false, connected: false, portalAccess,
         note: 'Demoquelle aktiv; es wurde kein job-search-mcp-Prozess validiert oder verbunden.'
       });
       return;
     }
     const status = await inspectTrustedHostMcpRuntime(config.mcp);
-    response.status(status.state === 'invalid' ? 503 : 200).json(status);
+    response.status(status.state === 'invalid' ? 503 : 200).json({ ...status, portalAccess });
   }));
 
   app.get('/api/sources/runtime/candidates', asyncRoute(async (_request, response) => {

@@ -181,6 +181,8 @@ export interface McpRuntimeStatus {
   distribution?: string;
   launchValidated: boolean;
   connected: boolean;
+  /** Ob externe Portale freigegeben sind; der Wert selbst bleibt serverseitig. */
+  portalAccess?: 'enabled' | 'disabled';
   note: string;
 }
 
