@@ -64,13 +64,18 @@ RUN test -f integrations/bewerbungs-schreib-assistent/SKILL.md \
 RUN useradd --create-home --uid 1000 app \
  && mkdir -p /app/.local-data /app/.application-work \
  && chown -R app:app /app/.local-data /app/.application-work
+# JOB_SEARCH_TIMEOUT_MS: StepStone (Camoufox) braucht im Container gut 2 Minuten; 30 s Standardlimit reicht nicht.
 ENV PORT=3000 \
     ALLOW_EXTERNAL_PORTALS=0 \
     HOME=/home/app \
-    JOB_SEARCH_MCP_LAUNCH_FILE=/app/docker/job-search-mcp-launch.linux.json
+    JOB_SEARCH_MCP_LAUNCH_FILE=/app/docker/job-search-mcp-launch.linux.json \
+    JOB_SEARCH_TIMEOUT_MS=180000
 USER app
 # Camoufox-Browser in den Cache des Nutzers "app" laden (gehört zur Jobsuche, nicht zu den Agenten).
-RUN /app/integrations/job-search-mcp/.venv-linux/bin/python -m camoufox fetch
+# Feste Version: Neuere Builds heißen intern "camoucat" und werden von camoufox 0.5.4 nicht mehr gefunden
+# ("Camoufox is not installed"); damit schlug z. B. die StepStone-Suche im Container fehl.
+ARG CAMOUFOX_BROWSER=official/159.0-beta.43
+RUN /app/integrations/job-search-mcp/.venv-linux/bin/python -m camoufox fetch "${CAMOUFOX_BROWSER}"
 WORKDIR /app/server
 # node selbst ist PID-1-Kind von tini (compose: init: true) und bekommt SIGTERM direkt.
 CMD ["node", "--import", "tsx", "src/index.ts"]

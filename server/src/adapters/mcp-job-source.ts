@@ -117,6 +117,17 @@ export function normalizeMcpJob(raw: Record<string, unknown>, index: number): Jo
 
 function major(version: string): number { return Number.parseInt(version.split('.')[0] ?? '', 10); }
 
+/**
+ * Zeitlimit für einen Suchaufruf. Standard 30 s (ein Portal) bzw. 45 s (Gruppe). Browserportale wie StepStone
+ * brauchen in Docker deutlich länger (kalter Browserstart ohne GPU); dort setzt das Image
+ * JOB_SEARCH_TIMEOUT_MS. Werte außerhalb 10 s bis 10 min werden ignoriert.
+ */
+export function searchTimeoutMs(portalCount: number, env: NodeJS.ProcessEnv = process.env): number {
+  const configured = Number(env.JOB_SEARCH_TIMEOUT_MS);
+  if (Number.isInteger(configured) && configured >= 10_000 && configured <= 600_000) return configured;
+  return portalCount === 1 ? 30_000 : 45_000;
+}
+
 export class McpJobSourceAdapter implements JobSourcePort {
   constructor(private readonly settings: McpSettings) {}
 
@@ -247,7 +258,7 @@ export class McpJobSourceAdapter implements JobSourcePort {
   }
 
   private async searchGroup(portalIds: string[], query: string, ort: string | null): Promise<{ jobs: JobPosting[]; failures: SourceSearchFailure[] }> {
-    const timeoutMs = portalIds.length === 1 ? 30_000 : 45_000;
+    const timeoutMs = searchTimeoutMs(portalIds.length);
     try {
       const result = await this.call('mehrportal_suche', { portal_ids: portalIds, query, ort }, timeoutMs) as Record<string, unknown>;
       const jobs = Array.isArray(result.angebote) ? result.angebote as Record<string, unknown>[] : [];
