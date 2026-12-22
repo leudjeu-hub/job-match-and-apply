@@ -39,11 +39,27 @@ COPY docker/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=web-build /app/web/dist/web/browser /usr/share/nginx/html
 
 FROM deps AS api
+# Agent Center: Claude CLI in der vom Projekt freigegebenen Version (siehe testedVersionPatterns in
+# server/src/agents/provider-adapters.ts) und Bubblewrap als Sandbox. Die API startet Agenten unter
+# Linux nur innerhalb von bwrap; ohne bwrap bleibt der Provider gesperrt.
+ARG CLAUDE_CODE_VERSION=2.1.234
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends bubblewrap \
+ && rm -rf /var/lib/apt/lists/* \
+ && npm install -g --no-audit --no-fund "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
+ && claude --version
 COPY . .
 RUN test -f integrations/bewerbungs-schreib-assistent/SKILL.md \
  || (echo "Submodules fehlen: vorher 'git submodule update --init --recursive' ausführen." >&2 && exit 1)
+# bwrap braucht ein eigenes User-Namespace; das gibt es nur für einen normalen Nutzer, nicht für root
+# ohne CAP_SYS_ADMIN. Die API läuft deshalb als "app" (UID 1000).
+RUN useradd --create-home --uid 1000 app \
+ && mkdir -p /app/.local-data /app/.application-work \
+ && chown -R app:app /app/.local-data /app/.application-work
 ENV PORT=3000 \
-    ALLOW_EXTERNAL_PORTALS=0
+    ALLOW_EXTERNAL_PORTALS=0 \
+    HOME=/home/app
+USER app
 WORKDIR /app/server
 # node selbst ist PID-1-Kind von tini (compose: init: true) und bekommt SIGTERM direkt.
 CMD ["node", "--import", "tsx", "src/index.ts"]
