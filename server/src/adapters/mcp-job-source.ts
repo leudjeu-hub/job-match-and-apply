@@ -41,8 +41,8 @@ export interface McpRuntimeStatus {
   launchValidated: boolean;
   /** Ob externe Portale freigegeben sind (ALLOW_EXTERNAL_PORTALS=1); vom Endpunkt ergänzt. */
   portalAccess?: 'enabled' | 'disabled';
-  /** Launch validation is not protocol connectivity; /api/sources proves the latter. */
-  connected: false;
+  /** Launch validation alone is not connectivity; true only after a live MCP handshake (probeMcpConnection). */
+  connected: boolean;
   note: string;
 }
 
@@ -134,6 +134,26 @@ export class McpJobSourceAdapter implements JobSourcePort {
       const result = await client.callTool({ name, arguments: args }, undefined, timeoutMs ? { timeout: timeoutMs } : undefined);
       if ('isError' in result && result.isError) throw new Error(`MCP-Werkzeug ${name} meldete einen Fehler.`);
       return parseToolResult(result);
+    } finally {
+      await client.close();
+    }
+  }
+
+  /**
+   * Live-Verbindungstest: startet den MCP-Prozess, führt den Protokoll-Handshake aus und listet die Werkzeuge.
+   * Ruft kein Werkzeug auf, berührt also kein Portal.
+   */
+  async probe(timeoutMs = 20_000): Promise<{ toolCount: number }> {
+    const launch = launchFromMcpSettings(this.settings as unknown as Record<string, unknown>, resolve(process.cwd(), '..'));
+    const validated = await validateJobSearchMcpRuntime(launch, { projectRoot: resolve(process.cwd(), '..') });
+    const transport = new StdioClientTransport({
+      command: validated.command, args: validated.args, env: buildTrustedHostMcpEnvironment(validated.env)
+    });
+    const client = new Client({ name: 'job-match-and-apply', version: '0.1.0' });
+    try {
+      await client.connect(transport, { timeout: timeoutMs });
+      const tools = await client.listTools(undefined, { timeout: timeoutMs });
+      return { toolCount: tools.tools.length };
     } finally {
       await client.close();
     }
