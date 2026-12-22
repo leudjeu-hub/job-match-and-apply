@@ -327,8 +327,9 @@ describe('API', () => {
     const response = await request(app).get('/api/sources/runtime/candidates').expect(200);
     expect(response.body.contract).toBe('job-search-mcp-runtime-candidates');
     const byTarget = Object.fromEntries((response.body.candidates as Array<{ runtimeTarget: string }>).map((c) => [c.runtimeTarget, c]));
-    // macOS offers only its native venv; Windows and Linux hosts offer the native Windows and WSL runtimes.
-    expect(Object.keys(byTarget).sort()).toEqual(process.platform === 'darwin' ? ['darwin'] : ['windows', 'wsl']);
+    // macOS offers only its native venv, Linux (Docker) only its container venv; Windows offers native and WSL.
+    const expected = process.platform === 'darwin' ? ['darwin'] : process.platform === 'linux' ? ['linux'] : ['windows', 'wsl'];
+    expect(Object.keys(byTarget).sort()).toEqual(expected);
     for (const candidate of response.body.candidates as Array<{ available: unknown; active: unknown; note: unknown }>) {
       expect(typeof candidate.available).toBe('boolean');
       expect(typeof candidate.active).toBe('boolean');
