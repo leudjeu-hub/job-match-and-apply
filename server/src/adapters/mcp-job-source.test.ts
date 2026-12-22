@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AppConfig } from '../domain/models.js';
-import { assertTrustedHostMcpLaunch, buildTrustedHostMcpEnvironment, inspectTrustedHostMcpRuntime, normalizeMcpJob } from './mcp-job-source.js';
+import { assertTrustedHostMcpLaunch, buildTrustedHostMcpEnvironment, inspectTrustedHostMcpRuntime, normalizeMcpJob, searchTimeoutMs } from './mcp-job-source.js';
 
 const native: AppConfig['mcp'] = {
   mode: 'stdio', executionIsolation: 'trusted-host',
@@ -201,5 +201,15 @@ describe('job-search MCP process boundary', () => {
       expect(status.state).toBe('invalid');
       expect(status.note).toContain('state_dir_outside_private_runtime');
     });
+  });
+});
+
+describe('searchTimeoutMs', () => {
+  it('keeps the defaults and accepts only a bounded override', () => {
+    expect(searchTimeoutMs(1, {})).toBe(30_000);
+    expect(searchTimeoutMs(3, {})).toBe(45_000);
+    expect(searchTimeoutMs(1, { JOB_SEARCH_TIMEOUT_MS: '180000' })).toBe(180_000);
+    expect(searchTimeoutMs(1, { JOB_SEARCH_TIMEOUT_MS: '5' })).toBe(30_000);
+    expect(searchTimeoutMs(2, { JOB_SEARCH_TIMEOUT_MS: 'viel' })).toBe(45_000);
   });
 });
