@@ -1943,6 +1943,18 @@ describe('App', () => {
     fixture.destroy();
   });
 
+  it('blocks fact edits while a replacing AI run works on the import, so its result is not discarded', async () => {
+    const initial = cvImportFixture();
+    const fixture = TestBed.createComponent(App); fixture.detectChanges(); await fixture.whenStable();
+    const component = fixture.componentInstance;
+    (component.cv as unknown as { applyCvImport(record: CvImportRecord): void }).applyCvImport(initial);
+    component.cv.cvAiRun = { ...cvAiRunFixture(initial, 'running'), mode: 'replace_with_ai_version' };
+    component.cv.decideCvFact(initial.facts[0]!, 'confirm');
+    expect(apiMock['reviewCvFacts']).not.toHaveBeenCalled();
+    expect(component.cv.cvError).toContain('KI-Lauf arbeitet gerade');
+    fixture.destroy();
+  });
+
   it('reviews facts atomically by CAS, preserves a stale edit and adopts only after explicit confirmation', async () => {
     const initial = cvImportFixture();
     const firstReviewed: CvImportRecord = {
