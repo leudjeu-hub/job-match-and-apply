@@ -24,6 +24,10 @@ services:
       - seccomp=unconfined
       - systempaths=unconfined
     volumes:
+      # Claude-Anmeldung aus claude-tui wiederverwenden (~/.agent-docker/claude, dort per /login oder aus dem
+      # macOS-Schlüsselbund angelegt) statt eines eigenen Tokens. Nur lesend; die Agenten-Sandbox reicht daraus
+      # ausschließlich .credentials.json in den Lauf durch. Anderer Ort: CLAUDE_TUI_STATE setzen.
+      - ${CLAUDE_TUI_STATE:-~/.agent-docker/claude}/home:/home/app/.claude:ro
       - ./.local-data:/app/.local-data
       - ./.application-work:/app/.application-work
     # Einziger veröffentlichter Port gehört zum web-Dienst, der diesen Netzwerk-Namensraum teilt.
