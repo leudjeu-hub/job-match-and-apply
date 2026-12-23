@@ -189,6 +189,26 @@ describe('provider credential transport through sandbox boundaries', () => {
   });
 });
 
+describe('Linux sandbox Claude credentials', () => {
+  const request = {
+    provider: 'claude-cli' as const,
+    installation: { provider: 'claude-cli', runtimeTarget: 'linux' as const, executable: '/usr/local/bin/claude', runtimeExecutable: '/usr/local/bin/claude', version: '2.1.234 (Claude Code)', support: 'supported' as const },
+    providerExecutable: '/usr/local/bin/claude', providerArgs: ['-p'], workspaceRoot: '/home/synthetic/work',
+    sandbox: 'read-only' as const, network: 'disabled' as const,
+  };
+  const credentialBind = (args: string[]) => args[args.indexOf('/home/synthetic/.claude/.credentials.json') - 1];
+
+  it('binds only the credentials file, read-only by default and writable on opt-in', async () => {
+    const readOnly = await new LinuxBubblewrapSandboxBoundary(async () => true, () => '/home/synthetic', false).plan(request);
+    expect(credentialBind(readOnly.args)).toBe('--ro-bind-try');
+    const writable = await new LinuxBubblewrapSandboxBoundary(async () => true, () => '/home/synthetic', true).plan(request);
+    expect(credentialBind(writable.args)).toBe('--bind-try');
+    // The workspace and host root stay read-only either way.
+    expect(writable.args[writable.args.indexOf('/home/synthetic/work') - 1]).toBe('--chdir');
+    expect(writable.args.slice(writable.args.indexOf('--ro-bind'), writable.args.indexOf('--ro-bind') + 3)).toEqual(['--ro-bind', '/', '/']);
+  });
+});
+
 describe('trusted-host job MCP separation', () => {
   it('blocks sandboxed providers before a project config can start job-search-mcp', async () => {
     const root = await mkdtemp(join(tmpdir(), 'agent-mcp-boundary-'));

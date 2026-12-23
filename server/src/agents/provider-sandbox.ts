@@ -177,6 +177,12 @@ export class LinuxBubblewrapSandboxBoundary implements ExternalSandboxBoundary {
   constructor(
     private readonly probe: LinuxBubblewrapProbe = probeLinuxBubblewrap,
     private readonly hostHome: () => string = () => homedir(),
+    /**
+     * Opt-in (Docker setzt CLAUDE_CREDENTIALS_WRITABLE=1): Die Claude CLI darf genau ihre Anmeldedatei
+     * zurückschreiben, damit ein abgelaufener Zugang erneuert und dauerhaft gespeichert wird. Alles
+     * andere bleibt schreibgeschützt; ohne Opt-in bleibt auch diese Datei read-only.
+     */
+    private readonly writableClaudeCredentials: boolean = process.env.CLAUDE_CREDENTIALS_WRITABLE === '1',
   ) {}
 
   async plan(request: ExternalSandboxLaunchRequest): Promise<ExternalSandboxLaunchPlan> {
@@ -225,7 +231,8 @@ export class LinuxBubblewrapSandboxBoundary implements ExternalSandboxBoundary {
     } else {
       bubblewrapArgs.push(
         '--dir', '/tmp/agent-home/.claude',
-        '--ro-bind-try', posix.join(userHome, '.claude/.credentials.json'), '/tmp/agent-home/.claude/.credentials.json',
+        this.writableClaudeCredentials ? '--bind-try' : '--ro-bind-try',
+        posix.join(userHome, '.claude/.credentials.json'), '/tmp/agent-home/.claude/.credentials.json',
         '--setenv', 'CLAUDE_CONFIG_DIR', '/tmp/agent-home/.claude',
       );
     }
