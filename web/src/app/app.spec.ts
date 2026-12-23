@@ -33,7 +33,8 @@ const agentConfigProfileFixture: AgentConfigProfileView = {
     providers: [
       { provider: 'codex', enabled: true, runtimeTarget: 'windows', sandbox: 'read-only', network: 'disabled', approvalMode: 'explicit' },
       { provider: 'codex-exec', enabled: true, runtimeTarget: 'windows', sandbox: 'read-only', network: 'disabled', approvalMode: 'explicit' },
-      { provider: 'opencode', enabled: true, runtimeTarget: 'wsl', sandbox: 'read-only', network: 'disabled', approvalMode: 'deny' }
+      { provider: 'opencode', enabled: true, runtimeTarget: 'wsl', sandbox: 'read-only', network: 'disabled', approvalMode: 'deny' },
+      { provider: 'openrouter', enabled: true, runtimeTarget: 'linux', sandbox: 'read-only', network: 'disabled', approvalMode: 'deny' }
     ],
     budgets: { warningAtPercent: 80, maxTotalTokens: 100_000, maxToolCalls: 100, maxRunDurationMs: 1_800_000 },
     features: { codexAppServerExperimental: false, multiAgentExperimental: true, realtimeWebSocketExperimental: false, rawProviderLogs: false }
@@ -2604,6 +2605,56 @@ describe('App', () => {
     expect(component.applicationAgentOrchestrationId).toBe(fork.id);
     // Succeeded steps expose no retry button.
     expect(element.querySelector('[data-testid="node-retry-author"]')).toBeNull();
+    fixture.destroy();
+  });
+
+  it('blocks the CV upload without a candidate profile and explains what to do', async () => {
+    apiMock['applicationPipelineSetup'].mockReturnValue(of({
+      contract: 'application-profile-setup', contractVersion: '1.0',
+      candidateProfile: 'missing', styleProfile: 'missing', initialized: false,
+      containsCandidateFacts: false, note: 'Profile fehlen.'
+    }));
+    apiMock['importCv'] = vi.fn();
+    const fixture = TestBed.createComponent(App); fixture.detectChanges(); await fixture.whenStable();
+    const component = fixture.componentInstance;
+    component.select('cv'); fixture.detectChanges(); await fixture.whenStable();
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.querySelector('[data-testid="cv-profile-required"]')).toBeTruthy();
+    expect(element.querySelector<HTMLInputElement>('[data-testid="cv-file-input"]')?.disabled).toBe(true);
+    expect(element.querySelector('[data-testid="cv-step-hint"]')?.textContent).toContain('Schritt 2');
+    fixture.destroy();
+  });
+
+  it('moves rejected facts into the collapsed restore block after a correction', async () => {
+    const record = cvImportFixture(['pending', 'rejected']);
+    const fixture = TestBed.createComponent(App); fixture.detectChanges(); await fixture.whenStable();
+    const component = fixture.componentInstance;
+    (component.cv as unknown as { applyCvImport(value: CvImportRecord): void }).applyCvImport(record);
+    component.select('cv'); fixture.detectChanges(); await fixture.whenStable();
+    component.cv.selectCvStep(2); fixture.detectChanges(); await fixture.whenStable();
+    const element = fixture.nativeElement as HTMLElement;
+    const rejectedBlock = element.querySelector('[data-testid="cv-rejected-facts"]');
+    expect(rejectedBlock).toBeTruthy();
+    expect(rejectedBlock?.textContent).toContain('Verworfene Angaben');
+    // The rejected fact no longer appears in the active station list.
+    const activeValues = [...element.querySelectorAll('.cv-facts-editor__section .cv-fact')].map((node) => node.textContent ?? '');
+    expect(activeValues.some((text) => text.includes('2022–2026'))).toBe(false);
+    fixture.destroy();
+  });
+
+  it('lets the openrouter provider use a custom base URL and offers current model presets', async () => {
+    const fixture = TestBed.createComponent(App); fixture.detectChanges(); await fixture.whenStable();
+    const component = fixture.componentInstance;
+    component.select('agents'); fixture.detectChanges(); await fixture.whenStable();
+    const profile = component.agents.agentConfigProfileDraft!;
+    const openrouter = profile.providers.find((provider) => provider.provider === 'openrouter')!;
+    component.agents.setAgentConfigProviderBaseUrl(openrouter, 'https://api.deepseek.com ');
+    expect(openrouter.baseUrl).toBe('https://api.deepseek.com');
+    expect(component.agents.openRouterModelPresets).toContain('deepseek/deepseek-v4.1-flash-1017');
+    expect(component.agents.openRouterModelPresets).toContain('xiaomi/mimo-v2.6-pro');
+    expect(component.agents.openRouterBaseUrlPresets).toContain('https://openrouter.ai/api/v1');
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.querySelector('[data-testid="agent-config-base-url"]')).toBeTruthy();
     fixture.destroy();
   });
 

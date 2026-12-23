@@ -1053,6 +1053,11 @@ export class CvStudioStore {
     this.cvAiBusy = false; this.cvAiError = this.host.message(error); this.cvAiNotice = ''; this.host.refreshView();
   }
 
+  /** The CV import stores facts through the local candidate profile, so it must exist first. */
+  cvProfileReady(): boolean {
+    return this.host.profileSetup?.initialized === true;
+  }
+
   cvStepAvailable(step: CvStudioStep): boolean {
     if (step === 1) return true;
     if (!this.cvImport) return false;
@@ -1265,6 +1270,10 @@ export class CvStudioStore {
     const file = input.files?.[0];
     input.value = '';
     if (!file) return;
+    if (!this.cvProfileReady()) {
+      this.cvError = 'Vor dem Lebenslauf-Import wird ein vorhandenes Kandidatenprofil benötigt. Lege zuerst die Profilvorlagen an oder bearbeite dein Profil unter „Profil & Identität".';
+      this.host.refreshView(); return;
+    }
     const mimeType = this.cvMimeType(file.name);
     if (!mimeType) {
       this.cvError = 'Erlaubt sind ausschließlich PDF, DOCX, ODT, HTML und HTM.';

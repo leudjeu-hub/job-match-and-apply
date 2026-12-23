@@ -48,6 +48,11 @@ function normalizeReasoning(value: unknown): OpenRouterReasoning {
     ? value as OpenRouterReasoning : 'default';
 }
 
+function isSafeEndpoint(value: string): boolean {
+  return typeof value === 'string' && value.length <= 512
+    && /^https:\/\/[A-Za-z0-9.-]+(?::\d+)?\/[A-Za-z0-9./_:-]*$/.test(value) && !/[?#]/.test(value);
+}
+
 const FORBIDDEN_FINAL_HTML = /<(?:script|iframe|object|embed|form|input|button|textarea|select|svg|math)(?:\s|>)/i;
 const EVIDENCE_COMMENT = /<!--\s*evidence:([A-Za-z0-9_.:-]+)\s*-->/gi;
 
@@ -104,7 +109,10 @@ export function openrouterEvidenceProblem(
 
 export interface OpenRouterHttpAdapterOptions {
   fetchImpl?: typeof fetch;
+  /** Fixed override (tests); a runtime resolver takes precedence when set. */
   endpoint?: string;
+  /** Resolves a user-configured OpenAI-compatible base URL at call time. */
+  endpointProvider?: () => Promise<string | undefined>;
   defaultModel?: string;
   credentialEnv?: (providerId: string) => NodeJS.ProcessEnv;
 }
@@ -130,6 +138,22 @@ export class OpenRouterHttpAgentAdapter implements AgentRunnerPort {
     }
   }
 
+  /**
+   * Endpoint precedence: explicit constructor option, then the base URL from the agent profile
+   * (a trailing /chat/completions is accepted as-is; invalid fails closed), then the URL stored
+   * with the OpenRouter credentials, then the official default.
+   */
+  private async effectiveEndpoint(): Promise<string> {
+    if (this.options.endpoint) return this.options.endpoint;
+    const configured = this.options.endpointProvider ? await this.options.endpointProvider() : undefined;
+    const raw = (configured ?? '').trim();
+    if (!raw) return this.endpointUrl();
+    const base = raw.replace(/\/+$/, '');
+    const endpoint = /\/chat\/completions$/i.test(base) ? base : `${base}/chat/completions`;
+    if (!isSafeEndpoint(endpoint)) throw new Error('openrouter_endpoint_invalid');
+    return endpoint;
+  }
+
   private credentials(): NodeJS.ProcessEnv {
     return (this.options.credentialEnv ?? providerCredentialEnv)(this.provider);
   }
@@ -152,12 +176,15 @@ export class OpenRouterHttpAgentAdapter implements AgentRunnerPort {
 
   async discover(): Promise<AgentProviderInstallation[]> {
     const key = this.key();
+    let endpoint = this.endpointUrl();
+    try { endpoint = await this.effectiveEndpoint(); }
+    catch { endpoint = this.endpointUrl(); }
     const runtimeTarget: AgentProviderInstallation['runtimeTarget'] = process.platform === 'win32'
       ? 'windows' : process.platform === 'darwin' ? 'darwin' : 'linux';
     return [{
       provider: this.provider,
       runtimeTarget,
-      executable: this.endpointUrl(),
+      executable: endpoint,
       version: `openrouter-http ${OPENROUTER_ADAPTER_VERSION}`,
       support: key ? 'supported' : 'unavailable',
       authStatus: key ? 'authenticated' : 'unauthenticated',
@@ -219,6 +246,11 @@ export class OpenRouterHttpAgentAdapter implements AgentRunnerPort {
   /** Model existence and reasoning support per the live provider contract; unknown stays unknown. */
   async checkModel(modelId: string): Promise<{ exists: boolean; reasoningSupported: boolean | null; note: string }> {
     if (!MODEL_PATTERN.test(modelId)) return { exists: false, reasoningSupported: null, note: 'Ungültige Modellkennung.' };
+    let endpoint = this.endpointUrl();
+    try { endpoint = await this.effectiveEndpoint(); } catch { /* default catalog below */ }
+    if (endpoint !== OPENROUTER_DEFAULT_ENDPOINT) {
+      return { exists: false, reasoningSupported: null, note: 'Der Modellkatalog ist nur für die Standard-OpenRouter-Basis verfügbar; bei eigener Basis-URL gilt der Anbieterkatalog.' };
+    }
     try {
       const fetchImpl = this.options.fetchImpl ?? fetch;
       const response = await fetchImpl(OPENROUTER_MODELS_ENDPOINT, { method: 'GET' });
@@ -398,7 +430,7 @@ export class OpenRouterHttpAgentAdapter implements AgentRunnerPort {
     if (runController.signal.aborted) onAbort();
     const send = async (effective: OpenRouterReasoning): Promise<Response> => {
       try {
-        return await fetchImpl(this.endpointUrl(), {
+        return await fetchImpl(await this.effectiveEndpoint(), {
           method: 'POST',
           signal: controller.signal,
           headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
