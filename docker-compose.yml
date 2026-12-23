@@ -17,6 +17,7 @@ services:
     environment:
       PORT: "3000"
       ALLOW_EXTERNAL_PORTALS: "0"
+      CLAUDE_CREDENTIALS_WRITABLE: "1"
     # Nur für die Agenten-Sandbox (Bubblewrap): Sie legt pro Lauf eigene Namespaces und ein eigenes
     # /proc an. Das Standard-Seccomp-Profil von Docker verbietet genau das, und /proc ist sonst
     # teilweise maskiert. Die API läuft dafür als normaler Nutzer und bleibt nur über 127.0.0.1 erreichbar.
@@ -24,6 +25,11 @@ services:
       - seccomp=unconfined
       - systempaths=unconfined
     volumes:
+      # Claude-Anmeldung aus claude-tui wiederverwenden (~/.agent-docker/claude, dort per /login oder aus dem
+      # macOS-Schlüsselbund angelegt) statt eines eigenen Tokens. Die Agenten-Sandbox reicht daraus nur
+      # .credentials.json in den Lauf durch, beschreibbar (CLAUDE_CREDENTIALS_WRITABLE), damit ein abgelaufener
+      # Zugang erneuert und gespeichert wird. Anderer Ort: CLAUDE_TUI_STATE setzen.
+      - ${CLAUDE_TUI_STATE:-~/.agent-docker/claude}/home:/home/app/.claude
       - ./.local-data:/app/.local-data
       - ./.application-work:/app/.application-work
     # Einziger veröffentlichter Port gehört zum web-Dienst, der diesen Netzwerk-Namensraum teilt.
