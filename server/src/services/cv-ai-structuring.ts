@@ -362,13 +362,53 @@ function alignFieldToQuotes(field: unknown): unknown {
   return { ...record, alternatives };
 }
 
+const CONTRACT_DATE = /^(?:\d{4}|\d{4}[-./]\d{1,2}|\d{1,2}[-./]\d{4}|heute|aktuell|present|current)$/i;
+const DATE_TOKEN = /\d{1,2}[./]\d{4}|\d{4}-\d{1,2}(?!\d)|(?<![\d./-])\d{4}(?![\d./-])|\bheute\b|\baktuell\b/gi;
+
+/**
+ * The contract requires a date value to equal its quote and to be a bare date. When Claude
+ * quotes a whole span such as "10/2026 – 02/2027 (laufend)" for one end of it, narrow the quote
+ * to the date token it means (first for start_date, last for end_date) and shift the offsets, so
+ * the value stays an exact source substring.
+ */
+function narrowDateCandidate(candidate: unknown, which: 'first' | 'last'): unknown {
+  if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) return candidate;
+  const record = candidate as Record<string, unknown>;
+  const anchor = record.source_anchor as Record<string, unknown> | undefined;
+  if (typeof record.value !== 'string' || CONTRACT_DATE.test(record.value.trim()) || !anchor
+    || typeof anchor.quote !== 'string' || anchor.line_start !== anchor.line_end
+    || typeof anchor.char_start !== 'number' || record.value !== anchor.quote) return record;
+  const tokens = [...anchor.quote.matchAll(DATE_TOKEN)];
+  const token = which === 'first' ? tokens[0] : tokens[tokens.length - 1];
+  if (!token || token.index === undefined) return record;
+  const start = anchor.char_start + Array.from(anchor.quote.slice(0, token.index)).length;
+  const quote = token[0];
+  return {
+    ...record, value: quote,
+    source_anchor: { ...anchor, char_start: start, char_end: start + Array.from(quote).length, quote },
+  };
+}
+
+function narrowDateField(field: unknown, which: 'first' | 'last'): unknown {
+  const narrowed = narrowDateCandidate(field, which);
+  if (!narrowed || typeof narrowed !== 'object' || Array.isArray(narrowed)) return narrowed;
+  const record = narrowed as Record<string, unknown>;
+  return Array.isArray(record.alternatives)
+    ? { ...record, alternatives: record.alternatives.map((alternative) => narrowDateCandidate(alternative, which)) }
+    : record;
+}
+
 function alignCollectionItem(item: unknown): unknown {
   if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
   const record = item as Record<string, unknown>;
   // Skills/languages/sections entries are themselves candidates; records hold fields.
   if ('value' in record) return alignFieldToQuotes(record);
-  return Object.fromEntries(Object.entries(record).map(([key, value]) => [key,
-    Array.isArray(value) ? value.map(alignFieldToQuotes) : alignFieldToQuotes(value)]));
+  return Object.fromEntries(Object.entries(record).map(([key, value]) => {
+    const aligned = Array.isArray(value) ? value.map(alignFieldToQuotes) : alignFieldToQuotes(value);
+    if (key === 'start_date') return [key, narrowDateField(aligned, 'first')];
+    if (key === 'end_date') return [key, narrowDateField(aligned, 'last')];
+    return [key, aligned];
+  }));
 }
 
 /**

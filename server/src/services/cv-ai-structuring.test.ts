@@ -366,6 +366,29 @@ describe('AI envelope normalization', () => {
     expect(record.details[1]).toEqual({ value: null, source_anchor: null, alternatives: [] });
   });
 
+  it('narrows a date quoted with its whole span to the exact date token and its offsets', () => {
+    const line = 'Ausbildung zum Digitalisierungsmanager 10/2026 – 02/2027 (laufend)';
+    const span = '10/2026 – 02/2027 (laufend)';
+    const at = Array.from(line).length - Array.from(span).length;
+    const anchor = { line_start: 12, line_end: 12, char_start: at, char_end: at + Array.from(span).length, quote: span };
+    const normalized = normalizeAiStructureProposal({
+      education: [{
+        start_date: { value: '2026-10', source_anchor: anchor, alternatives: [] },
+        end_date: { value: '2027-02', source_anchor: anchor, alternatives: [] },
+        institution: { value: 'SYNTHETIC', source_anchor: { ...anchor, quote: 'SYNTHETIC' }, alternatives: [] },
+      }],
+    }, binding);
+    const record = (normalized.education as Array<Record<string, any>>)[0]!;
+    const slice = (anchor: { char_start: number; char_end: number }) => Array.from(line).slice(anchor.char_start, anchor.char_end).join('');
+    expect(record.start_date.value).toBe('10/2026');
+    expect(slice(record.start_date.source_anchor)).toBe('10/2026');
+    expect(record.end_date.value).toBe('02/2027');
+    expect(slice(record.end_date.source_anchor)).toBe('02/2027');
+    expect(record.end_date.source_anchor.quote).toBe('02/2027');
+    // Non-date fields keep the quote as is.
+    expect(record.institution.value).toBe('SYNTHETIC');
+  });
+
   it('unwraps a nested ai_proposal object', () => {
     expect(normalizeAiStructureProposal({
       ai_proposal: { skills: [{ value: 'SYNTHETIC' }] },
