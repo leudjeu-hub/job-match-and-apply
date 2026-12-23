@@ -1105,7 +1105,7 @@ export class CvAiStructuringService {
       return validatedRecord;
     } catch (caught) {
       const failure = safeFailure(caught, 'cv_ai_validation_failed', 'validation');
-      if (parsedProposal) await this.recordValidationStructureShape(current, parsedProposal, failure.code);
+      if (parsedProposal) await this.recordValidationStructureShape(current, parsedProposal, failure.code, caught);
       try { await this.purgeRawRun(current.agentRunId); }
       catch { return current; }
       return this.fail(current, failure);
@@ -1523,13 +1523,17 @@ export class CvAiStructuringService {
     record: CvAiStructuringRunRecord,
     proposal: Readonly<Record<string, unknown>>,
     failureCode: string,
+    caught?: unknown,
   ): Promise<void> {
     if (!this.dependencies.observability) return;
     const keys = Object.keys(proposal).filter((key) => /^[a-z][a-z0-9_]{0,40}$/.test(key)).slice(0, 24);
+    // Contract path of the rejection (no values), so a failed run can be located without its raw output.
+    const shape = caught && typeof caught === 'object' ? (caught as { diagnosticShape?: unknown }).diagnosticShape : undefined;
     const counters: Array<readonly [string, number]> = [
       ['keys_total', Object.keys(proposal).length],
       ['keys_logged', keys.length],
       ...keys.map((key) => [`key.${key}`, 1] as const),
+      ...(typeof shape === 'string' ? [[`at.${observabilityClass(shape)}`, 1] as const] : []),
     ];
     await this.writeShape('provider_validation_shape', failureCode, record, counters, []);
   }

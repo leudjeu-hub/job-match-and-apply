@@ -463,3 +463,18 @@ describe('submodule CV normalization adapter', () => {
     } finally { await rm(root, { recursive: true, force: true }); }
   });
 });
+
+describe('CV contract rejection diagnostics', () => {
+  it('keeps only the contract path and reason words, never source text', async () => {
+    const { cvContractDetailShape } = await import('./submodule-cv-normalization.js');
+    expect(cvContractDetailShape({ status: 'rejected', error: {
+      code: 'invalid_ai_structure', safe_detail: 'ai_proposal.employment[4].details[0].confidence must be a number from 0 to 1',
+    } })).toBe('ai_proposal.employment[4].details[0].confidence:must-be-number-from-to');
+    expect(cvContractDetailShape({ status: 'rejected', error: {
+      code: 'invalid_ai_structure', safe_detail: 'ai_proposal.skills[2] keys do not match the contract; missing: alternatives',
+    } })).toBe('ai_proposal.skills[2]:keys-do-not-match-the-contract-missing-alternatives');
+    // No contract path: nothing is recorded.
+    expect(cvContractDetailShape({ status: 'rejected', error: { code: 'invalid_date', safe_detail: 'Max Muster 2019' } })).toBeUndefined();
+    expect(cvContractDetailShape({ status: 'rejected' })).toBeUndefined();
+  });
+});

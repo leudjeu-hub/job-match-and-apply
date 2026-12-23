@@ -661,7 +661,12 @@ export class SubmoduleCvNormalizationAdapter implements CvNormalizationPort {
           'cv_skill_protocol_error', 'Der lokale CV-Skillvertrag lieferte keine gültige strukturierte Antwort.',
         );
       }
-      if (parsed.status === 'rejected') throw classifyCvContractRejection(String(args[0] ?? ''), parsed);
+      if (parsed.status === 'rejected') {
+        const rejection = classifyCvContractRejection(String(args[0] ?? ''), parsed);
+        const shape = cvContractDetailShape(parsed);
+        if (shape) Object.defineProperty(rejection, 'diagnosticShape', { value: shape, enumerable: false });
+        throw rejection;
+      }
       if (result.exitCode !== 0) {
         throw cvDependencyFailure('cv_skill_process_failed', 'Der lokale CV-Skillprozess wurde unerwartet beendet.');
       }
@@ -715,6 +720,22 @@ const CV_CONTRACT_DEPENDENCY_CODES = new Set([
   'candidate_unreadable', 'extractor_unavailable', 'recovery_required',
   'snapshot_corrupted', 'snapshot_unreadable', 'snapshot_write_failed',
 ]);
+
+/**
+ * Structural location of a contract rejection for diagnostics, never shown to users: only the
+ * contract path (e.g. `ai_proposal.employment[4].details[0].source_anchor`) and the lowercase
+ * words of the reason survive; digits outside the path, quotes and anything else are dropped, so
+ * no CV content can leave this way.
+ */
+export function cvContractDetailShape(payload: Record<string, unknown>): string | undefined {
+  const rejected = isRecord(payload.error) ? payload.error : undefined;
+  const detail = typeof rejected?.safe_detail === 'string' ? rejected.safe_detail.slice(0, 400) : '';
+  const path = /\bai_proposal(?:\.[a-z_]{1,40}|\[\d{1,4}\]){0,12}/.exec(detail)?.[0];
+  if (!path) return undefined;
+  const reason = detail.slice(detail.indexOf(path) + path.length).toLowerCase()
+    .split(/[^a-z_]+/).filter((word) => /^[a-z_]{2,24}$/.test(word)).slice(0, 8).join('-');
+  return `${path}${reason ? `:${reason}` : ''}`.slice(0, 160);
+}
 
 /** Convert only closed, versioned contract codes to a public failure. Upstream detail is ignored. */
 export function classifyCvContractRejection(command: string, payload: Record<string, unknown>): SafeHttpError {
