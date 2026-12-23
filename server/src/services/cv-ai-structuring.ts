@@ -328,8 +328,53 @@ export function extractProviderJsonObject(output: string): Readonly<Record<strin
 }
 
 /**
- * Adds only the closed envelope the CV contract requires. Field values stay
- * untouched; missing collections become empty arrays; unknown root keys drop.
+ * The contract requires every candidate value to equal its source quote, and the
+ * CV skill then proves that quote is an exact span of the imported text. Models
+ * often tidy a line (bullet, case, wording) while quoting it correctly, which
+ * used to reject the whole run. Taking the quote as the value keeps exactly the
+ * source wording; a quote that is not in the source is still rejected downstream.
+ * Alternatives that collapse onto an earlier candidate are dropped as duplicates.
+ */
+function alignCandidateToQuote(candidate: unknown): unknown {
+  if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) return candidate;
+  const record = candidate as Record<string, unknown>;
+  const anchor = record.source_anchor;
+  const quote = anchor && typeof anchor === 'object' && !Array.isArray(anchor)
+    ? (anchor as Record<string, unknown>).quote : undefined;
+  return typeof record.value === 'string' && typeof quote === 'string' && quote.length > 0 && record.value !== quote
+    ? { ...record, value: quote } : record;
+}
+
+function alignFieldToQuotes(field: unknown): unknown {
+  const aligned = alignCandidateToQuote(field);
+  if (!aligned || typeof aligned !== 'object' || Array.isArray(aligned)) return aligned;
+  const record = aligned as Record<string, unknown>;
+  if (!Array.isArray(record.alternatives)) return record;
+  const seen = new Set<string>();
+  if (typeof record.value === 'string') seen.add(JSON.stringify([record.value, record.source_anchor]));
+  const alternatives = record.alternatives.map(alignCandidateToQuote).filter((alternative) => {
+    if (!alternative || typeof alternative !== 'object' || Array.isArray(alternative)) return true;
+    const item = alternative as Record<string, unknown>;
+    const key = JSON.stringify([item.value, item.source_anchor]);
+    if (seen.has(key)) return false;
+    seen.add(key); return true;
+  });
+  return { ...record, alternatives };
+}
+
+function alignCollectionItem(item: unknown): unknown {
+  if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
+  const record = item as Record<string, unknown>;
+  // Skills/languages/sections entries are themselves candidates; records hold fields.
+  if ('value' in record) return alignFieldToQuotes(record);
+  return Object.fromEntries(Object.entries(record).map(([key, value]) => [key,
+    Array.isArray(value) ? value.map(alignFieldToQuotes) : alignFieldToQuotes(value)]));
+}
+
+/**
+ * Adds only the closed envelope the CV contract requires and aligns candidate
+ * values to their own source quotes; missing collections become empty arrays;
+ * unknown root keys drop.
  */
 export function looksLikeAiStructureProposal(value: Readonly<Record<string, unknown>>): boolean {
   if (value.contract === 'ai-cv-structure-proposal') return true;
@@ -349,7 +394,8 @@ export function normalizeAiStructureProposal(
     contract_version: '1.0',
     status: 'unverified',
     binding: { ...binding },
-    ...Object.fromEntries(AI_STRUCTURE_COLLECTIONS.map((key) => [key, Array.isArray(body[key]) ? body[key] : []])),
+    ...Object.fromEntries(AI_STRUCTURE_COLLECTIONS.map((key) => [key,
+      Array.isArray(body[key]) ? (body[key] as unknown[]).map(alignCollectionItem) : []])),
   };
 }
 
