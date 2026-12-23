@@ -640,7 +640,7 @@ export class CvImportService implements CvAiStructuringImportPort {
     const current = await this.repository.get(id);
     if (!current) return undefined;
     if (current.adoption || current.status === 'adopted' || current.status === 'proposal_ready') {
-      conflict('KI-Strukturierung ist nur vor der Uebernahme in das Kandidatenprofil moeglich. Korrekturen erfordern einen neuen Import.');
+      codedConflict('cv_import_recognition_locked', 'KI-Strukturierung ist nur vor der Uebernahme in das Kandidatenprofil moeglich. Korrekturen erfordern einen neuen Import.');
     }
     // Every AI run is rooted in the original deterministic import. An active AI version must
     // never recursively become the proposal/line-manifest base for another provider run.

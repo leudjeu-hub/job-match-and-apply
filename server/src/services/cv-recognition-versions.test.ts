@@ -494,6 +494,9 @@ describe('CV recognition versions', () => {
     await expect(clean.service.createAiRecognitionVersion({
       ...sourceBeforeAdoption, expectedRevision: adopted.revision, expectedSha256: adopted.sha256,
     })).rejects.toMatchObject({ statusCode: 409, code: 'cv_import_recognition_locked' });
+    // A run that finishes after the adoption must report this instead of a generic validation failure.
+    await expect(clean.service.loadAiSource(adopted.id))
+      .rejects.toMatchObject({ statusCode: 409, code: 'cv_import_recognition_locked' });
   });
 
   it('names the conflict when the import was edited while an AI run was in flight', async () => {
