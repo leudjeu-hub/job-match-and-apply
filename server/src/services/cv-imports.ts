@@ -589,8 +589,16 @@ export class CvImportService implements CvAiStructuringImportPort {
         factIds: existing.facts.map((fact) => fact.id),
       };
     }
-    assertCas(current, input.expectedRevision, input.expectedSha256);
-    assertRecognitionMutable(current);
+    // Coded conflicts, so a structuring run that loses this race reports why instead of a generic failure.
+    if (current.revision !== input.expectedRevision) {
+      codedConflict('cv_import_revision_conflict', 'Der Lebenslauf wurde waehrend des KI-Laufs geaendert. Bitte den Lauf neu starten.');
+    }
+    if (current.sha256 !== input.expectedSha256) {
+      codedConflict('cv_import_sha_conflict', 'Der Lebenslauf wurde waehrend des KI-Laufs geaendert. Bitte den Lauf neu starten.');
+    }
+    if (current.adoption || current.status === 'adopted' || current.status === 'proposal_ready') {
+      codedConflict('cv_import_recognition_locked', 'Der Lebenslauf wurde inzwischen uebernommen; ein KI-Erkennungsstand kann nicht mehr erzeugt werden.');
+    }
     if (current.recognitionVersions!.length >= MAX_RECOGNITION_VERSIONS) {
       conflict(`Ein CV-Import darf hoechstens ${MAX_RECOGNITION_VERSIONS} Erkennungsstaende enthalten.`);
     }
@@ -632,7 +640,7 @@ export class CvImportService implements CvAiStructuringImportPort {
     const current = await this.repository.get(id);
     if (!current) return undefined;
     if (current.adoption || current.status === 'adopted' || current.status === 'proposal_ready') {
-      conflict('KI-Strukturierung ist nur vor der Uebernahme in das Kandidatenprofil moeglich. Korrekturen erfordern einen neuen Import.');
+      codedConflict('cv_import_recognition_locked', 'KI-Strukturierung ist nur vor der Uebernahme in das Kandidatenprofil moeglich. Korrekturen erfordern einen neuen Import.');
     }
     // Every AI run is rooted in the original deterministic import. An active AI version must
     // never recursively become the proposal/line-manifest base for another provider run.
@@ -2181,5 +2189,6 @@ function assertCas(record: CvImportRecord | undefined, revision: number, sha256:
 function assertUuid(id: string) { if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) badRequest('Ungültige CV-Import-ID.'); }
 function badRequest(message: string): never { throw Object.assign(new Error(message), { statusCode: 400 }); }
 function conflict(message: string): never { throw Object.assign(new Error(message), { statusCode: 409 }); }
+function codedConflict(code: string, message: string): never { throw Object.assign(new Error(message), { statusCode: 409, code }); }
 function notFound(message = 'CV-Import nicht gefunden.'): never { throw Object.assign(new Error(message), { statusCode: 404 }); }
 function dependencyFailure(message: string): never { throw Object.assign(new Error(message), { statusCode: 503 }); }

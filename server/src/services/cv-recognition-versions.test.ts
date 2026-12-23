@@ -493,7 +493,21 @@ describe('CV recognition versions', () => {
     )).rejects.toMatchObject({ statusCode: 409 });
     await expect(clean.service.createAiRecognitionVersion({
       ...sourceBeforeAdoption, expectedRevision: adopted.revision, expectedSha256: adopted.sha256,
-    })).rejects.toMatchObject({ statusCode: 409 });
+    })).rejects.toMatchObject({ statusCode: 409, code: 'cv_import_recognition_locked' });
+    // A run that finishes after the adoption must report this instead of a generic validation failure.
+    await expect(clean.service.loadAiSource(adopted.id))
+      .rejects.toMatchObject({ statusCode: 409, code: 'cv_import_recognition_locked' });
+  });
+
+  it('names the conflict when the import was edited while an AI run was in flight', async () => {
+    const { service, record } = await fixture();
+    const input = await aiInput(service, record);
+    const edited = await service.review(record.id, record.revision, record.sha256, [
+      { factId: record.facts[0]!.id, action: 'confirm' },
+    ]);
+    expect(edited.revision).not.toBe(record.revision);
+    await expect(service.createAiRecognitionVersion(input))
+      .rejects.toMatchObject({ statusCode: 409, code: 'cv_import_revision_conflict' });
   });
 
   it('drops deterministic structure conflicts from a conflict-free AI replacement before bulk confirmation', async () => {

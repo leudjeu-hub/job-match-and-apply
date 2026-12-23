@@ -392,7 +392,7 @@ export class CvStudioStore {
    */
   markCvAlreadyAdopted(): void {
     const current = this.cvImport;
-    if (!current || this.cvBusy || this.cvClaimManagementBusy) return;
+    if (!current || this.cvBusy || this.cvClaimManagementBusy || this.cvBlockedByAiRun()) return;
     this.cvClaimManagementBusy = true; this.cvBusy = true;
     this.cvClaimManagementError = ''; this.cvClaimManagementNotice = ''; this.cvError = '';
     this.api.adoptCvFacts(current).subscribe({
@@ -475,7 +475,8 @@ export class CvStudioStore {
   activateCvRecognitionVersion(versionId: string): void {
     const current = this.cvImport;
     const version = this.cvRecognitionVersions?.versions.find((item) => item.id === versionId);
-    if (!current || !version || version.active || this.cvRecognitionVersionBusy || this.cvBusy) return;
+    if (!current || !version || version.active || this.cvRecognitionVersionBusy || this.cvBusy
+      || this.cvBlockedByAiRun()) return;
     this.cvRecognitionVersionBusy = true; this.cvBusy = true; this.cvRecognitionVersionConfirmed = false;
     this.cvRecognitionVersionError = ''; this.cvRecognitionVersionNotice = '';
     this.api.activateCvRecognitionVersion(current, version.id).subscribe({
@@ -499,7 +500,7 @@ export class CvStudioStore {
   confirmCvRecognitionVersion(): void {
     const current = this.cvImport; const active = this.cvRecognitionActiveVersion();
     if (!current || !active || active.factCounts.pending < 1 || !this.cvRecognitionVersionConfirmed
-      || this.cvRecognitionVersionBusy || this.cvBusy) return;
+      || this.cvRecognitionVersionBusy || this.cvBusy || this.cvBlockedByAiRun()) return;
     this.cvRecognitionVersionBusy = true; this.cvBusy = true;
     this.cvRecognitionVersionError = ''; this.cvRecognitionVersionNotice = '';
     this.api.confirmCvRecognitionVersion(current, active.id).subscribe({
@@ -838,6 +839,17 @@ export class CvStudioStore {
 
   cvAiCanRetry(run = this.cvAiRun): boolean {
     return Boolean(run && (run.status === 'cancelled' || (run.status === 'failed' && run.failure?.retryable === true)));
+  }
+
+  /**
+   * A replacing AI run is bound to the import revision it started from; any edit meanwhile makes the
+   * server discard its result. Block edits until the run has finished and say why.
+   */
+  cvBlockedByAiRun(): boolean {
+    if (!this.cvAiRunActive()) return false;
+    this.cvError = 'Ein KI-Lauf arbeitet gerade an diesem Lebenslauf. Änderungen sind erst nach seinem Ende möglich, sonst wird sein Ergebnis verworfen.';
+    this.host.refreshView();
+    return true;
   }
 
   cvAiRunActive(run = this.cvAiRun): boolean {
@@ -1444,7 +1456,7 @@ export class CvStudioStore {
 
   adoptCvFacts(): void {
     const current = this.cvImport;
-    if (!current || this.cvBusy || !this.cvAdoptionConfirmed) return;
+    if (!current || this.cvBusy || !this.cvAdoptionConfirmed || this.cvBlockedByAiRun()) return;
     if (this.cvFactCount('pending') > 0 || this.cvFactCount('confirmed') < 1) {
       this.cvError = 'Alle Fakten müssen bestätigt oder verworfen sein; mindestens ein bestätigter Fakt ist erforderlich.';
       this.host.refreshView(); return;
@@ -1796,7 +1808,7 @@ export class CvStudioStore {
 
   mutateCvFacts(operations: Parameters<ApiService['reviewCvFacts']>[1], notice: string, afterSuccess?: () => void): void {
     const current = this.cvImport;
-    if (!current || this.cvBusy) return;
+    if (!current || this.cvBusy || this.cvBlockedByAiRun()) return;
     this.cvBusy = true; this.cvError = '';
     // Saving one fact must never silently drop other unsaved field edits.
     const savedIds = new Set(operations.map((operation) => 'factId' in operation ? operation.factId : ''));
