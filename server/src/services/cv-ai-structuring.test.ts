@@ -343,6 +343,29 @@ describe('AI envelope normalization', () => {
     });
   });
 
+  it('uses the exact quoted source text when a value paraphrases its own quote', () => {
+    const anchor = (quote: string) => ({ line_start: 3, line_end: 3, char_start: 0, char_end: quote.length, quote });
+    const normalized = normalizeAiStructureProposal({
+      employment: [{
+        role: { value: 'SYNTHETIC ROLE', source_anchor: anchor('SYNTHETIC ROLE'), alternatives: [] },
+        details: [{
+          value: 'Built synthetic pipelines',
+          source_anchor: anchor('- built synthetic pipelines'),
+          alternatives: [
+            { value: 'synthetic pipelines', source_anchor: anchor('- built synthetic pipelines') },
+            { value: 'Other', source_anchor: anchor('OTHER LINE') },
+          ],
+        }, { value: null, source_anchor: null, alternatives: [] }],
+      }],
+    }, binding);
+    const record = (normalized.employment as Array<Record<string, any>>)[0]!;
+    expect(record.role.value).toBe('SYNTHETIC ROLE');
+    expect(record.details[0].value).toBe('- built synthetic pipelines');
+    // An alternative that collapses onto the chosen value is dropped instead of conflicting.
+    expect(record.details[0].alternatives).toEqual([{ value: 'OTHER LINE', source_anchor: anchor('OTHER LINE') }]);
+    expect(record.details[1]).toEqual({ value: null, source_anchor: null, alternatives: [] });
+  });
+
   it('unwraps a nested ai_proposal object', () => {
     expect(normalizeAiStructureProposal({
       ai_proposal: { skills: [{ value: 'SYNTHETIC' }] },
