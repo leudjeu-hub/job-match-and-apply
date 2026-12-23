@@ -1342,10 +1342,14 @@ export class CvAiStructuringService {
     if (started.length !== 1) return false;
     const data = started[0]!.data as Record<string, unknown>;
     const declaredSandbox = capabilities.extensions?.externalSandbox;
-    const expectedSandbox = record.provider.runtimeTarget === 'wsl'
-      && ['opencode', 'claude-cli'].includes(record.provider.id)
+    // opencode/claude-cli declare the generic bubblewrap contract; the boundary that
+    // actually ran emits its own id (WSL from Windows, native Linux in Docker).
+    const bubblewrapProvider = ['opencode', 'claude-cli'].includes(record.provider.id);
+    const expectedSandbox = bubblewrapProvider && record.provider.runtimeTarget === 'wsl'
       ? 'wsl-bubblewrap-v1'
-      : declaredSandbox;
+      : bubblewrapProvider && record.provider.runtimeTarget === 'linux' && declaredSandbox === 'bubblewrap-v1'
+        ? 'linux-bubblewrap-v1'
+        : declaredSandbox;
     const processMatches = typeof expectedSandbox === 'string' && expectedSandbox.length > 0
       && capabilities.extensions?.networkAccessClaim === 'provider-control-plane-only'
       && data.runtimeTarget === record.provider.runtimeTarget

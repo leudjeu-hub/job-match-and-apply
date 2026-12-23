@@ -1055,6 +1055,48 @@ describe('CvAiStructuringService', () => {
     }])).toBe(false);
   });
 
+  it('attests Claude in a native Linux sandbox (Docker) through the linux bubblewrap identifier', async () => {
+    const value = fixture();
+    const started = await value.service.start({
+      cvImportId: importId, expectedCvImportRevision: 3, expectedCvImportSha256: 'a'.repeat(64),
+      provider: selection, disclosure, actor,
+    });
+    const stored = (await value.store.get(started.id))!;
+    const checker = value.service as unknown as {
+      processAttestationMatches(record: typeof stored, capabilities: AgentCapabilities, events: AgentEvent[]): boolean;
+    };
+    const claudeRecord = { ...stored, provider: {
+      id: 'claude-cli', runtimeTarget: 'linux' as const, wslDistribution: undefined,
+      version: '2.1.234 (Claude Code)', adapterVersion: '1.1.0',
+    } };
+    // The manifest declares the generic contract; the Linux boundary emits its own id.
+    const claudeCapabilities: AgentCapabilities = {
+      ...capabilities(), provider: 'claude-cli', providerVersion: '2.1.234 (Claude Code)', adapterVersion: '1.1.0',
+      tools: true, supportedRuntimeTargets: ['wsl', 'linux'], extensions: {
+        externalSandbox: 'bubblewrap-v1', networkAccessClaim: 'provider-control-plane-only',
+        serverOwnedNoToolsMode: 'cv-ai-structuring-v1',
+      },
+    };
+    const processEvent: AgentEvent = {
+      schemaVersion: '1.0', runId: stored.agentRunId, sequence: 1, timestamp: stored.createdAt,
+      provider: 'claude-cli', correlationId: 'synthetic', kind: 'process_started', data: {
+        runtimeTarget: 'linux', sandboxEnforcement: 'linux-bubblewrap-v1', networkAccessClaim: 'provider-control-plane-only',
+      },
+    };
+    const heartbeat: AgentEvent = {
+      ...processEvent, sequence: 2, kind: 'heartbeat', data: {
+        phase: 'initialized', providerVersion: '2.1.234', permissionMode: 'acceptEdits', tools: [],
+      },
+    };
+    expect(checker.processAttestationMatches(claudeRecord, claudeCapabilities, [processEvent, heartbeat])).toBe(true);
+    // A WSL id on a Linux run, or an unsandboxed process, still fails closed.
+    for (const sandboxEnforcement of ['wsl-bubblewrap-v1', 'bubblewrap-v1', undefined]) {
+      expect(checker.processAttestationMatches(claudeRecord, claudeCapabilities, [{
+        ...processEvent, data: { ...processEvent.data, sandboxEnforcement },
+      }, heartbeat])).toBe(false);
+    }
+  });
+
   it('attests Codex through its own read-only sandbox identifier without a Claude-style init heartbeat', async () => {
     const value = fixture();
     const started = await value.service.start({
