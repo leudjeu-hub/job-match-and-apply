@@ -171,13 +171,19 @@ describe('structured CV import through the layout extraction', () => {
 
   it('keeps non-PDF imports on the flat path unchanged', async () => {
     const root = await mkdtemp(join(tmpdir(), 'cvimp-html-')); roots.push(root);
-    const service = await serviceWith(root);
+    // Like the real adapter: layout extraction rejects input without a PDF or image.
+    const service = await serviceWith(root, { extractLayout: async (input: { pdf?: Buffer; images?: Buffer[] }) => {
+      if (!input.pdf && !input.images?.length) throw new Error('Für die Layout-Erfassung fehlt die Originaldatei.');
+      throw new Error('unexpected');
+    } });
     const record = await service.import({
       fileName: 'lebenslauf.html', mimeType: 'text/html',
       data: Buffer.from('<html><body><h1>Kenntnisse</h1><p>Java, Spring</p></body></html>', 'utf8'),
     });
     expect(record.extractionSummary).toBeUndefined();
     expect(record.facts.length).toBeGreaterThan(0);
+    // Layout/OCR only applies to PDF and image scans: no misleading "original missing" warning.
+    expect(record.warnings.join('\n')).not.toMatch(/layout_extraction_unavailable|Layout-\/OCR-Erfassung/);
   });
 });
 

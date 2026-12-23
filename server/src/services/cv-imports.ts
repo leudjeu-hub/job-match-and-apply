@@ -368,10 +368,12 @@ export class CvImportService implements CvAiStructuringImportPort {
     // scans have no flat text and must fail closed instead of silently losing content.
     let layoutExtraction: CvExtractionDocument | undefined;
     const isImage = source.mimeType === 'image/png' || source.mimeType === 'image/jpeg';
-    if (this.normalization.extractLayout && this.normalization.normalizeExtraction) {
+    // Layout/OCR reads PDF pages and image scans only; DOCX, HTML and text stay on the flat path.
+    const isPdf = source.mimeType === 'application/pdf';
+    if ((isPdf || isImage) && this.normalization.extractLayout && this.normalization.normalizeExtraction) {
       try {
         layoutExtraction = await this.normalization.extractLayout!({
-          ...(source.mimeType === 'application/pdf' ? { pdf: input.data } : {}),
+          ...(isPdf ? { pdf: input.data } : {}),
           ...(isImage ? { images: [input.data] } : {}),
           sha256: source.sha256, fileName: source.fileName,
           ocrMode: isImage ? 'always' : this.ocr.mode,
