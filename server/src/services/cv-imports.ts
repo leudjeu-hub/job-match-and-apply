@@ -1191,7 +1191,7 @@ function validateRecognitionBinding(binding: NonNullable<CvRecognitionVersion['b
 
 function validateProviderWitness(provider: CvRecognitionProviderWitness): CvRecognitionProviderWitness {
   if (!provider || !SAFE_COMPONENT_ID.test(provider.id)
-    || !['windows', 'wsl'].includes(provider.runtimeTarget)
+    || !['windows', 'wsl', 'linux'].includes(provider.runtimeTarget)
     || typeof provider.version !== 'string' || typeof provider.adapterVersion !== 'string'
     || (provider.witnessSha256 !== undefined && !SHA256.test(provider.witnessSha256))) {
     dependencyFailure('Der KI-Erkennungsstand besitzt keinen gueltigen Provider-Nachweis.');

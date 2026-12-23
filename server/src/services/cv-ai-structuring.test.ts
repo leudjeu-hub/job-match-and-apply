@@ -588,6 +588,36 @@ describe('CvAiStructuringService', () => {
     expect(purger.deleteRuns).toHaveBeenCalledWith([agentId]);
   });
 
+  it('materializes the AI recognition version for a provider that ran in the native Linux sandbox (Docker)', async () => {
+    const { service, agentRuns, store, imports } = fixture();
+    const started = await service.start({
+      cvImportId: importId, expectedCvImportRevision: 3, expectedCvImportSha256: 'a'.repeat(64),
+      provider: selection, disclosure, mode: 'replace_with_ai_version', actor,
+    });
+    // Same run as above, but bound to and attested for runtime linux.
+    const originalGet = store.get.bind(store);
+    store.get = async (id: string) => {
+      const record = await originalGet(id);
+      return record ? { ...record, provider: { ...record.provider, runtimeTarget: 'linux' } } : record;
+    };
+    const agentId = agentIds[0]!;
+    const queued = agentRuns.runs.get(agentId)!;
+    agentRuns.runs.set(agentId, {
+      ...queued, request: { ...queued.request, runtimeTarget: 'linux' },
+      state: 'succeeded', finishedAt: '2026-08-14T10:00:10.000Z',
+    });
+    agentRuns.runEvents.set(agentId, providerEvents(agentId, '{"contract":"ai-cv-structure-proposal"}').map((event) =>
+      event.kind === 'process_started' ? { ...event, data: { ...event.data, runtimeTarget: 'linux' } } : event));
+
+    const applied = await service.get(importId, started.id);
+
+    expect((applied as { failure?: unknown }).failure).toBeUndefined();
+    expect(applied).toMatchObject({ mode: 'replace_with_ai_version', status: 'applied' });
+    expect(imports.createAiRecognitionVersion).toHaveBeenCalledWith(expect.objectContaining({
+      provider: expect.objectContaining({ runtimeTarget: 'linux' }),
+    }));
+  });
+
   it.each([
     ['revision', { revision: 4 }, 'cv_import_revision_conflict'],
     ['sha256', { sha256: 'f'.repeat(64) }, 'cv_import_sha_conflict'],

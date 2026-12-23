@@ -99,7 +99,7 @@ export interface CvAiStructuringImportPort {
     };
     provider?: {
       id: string;
-      runtimeTarget: 'windows' | 'wsl';
+      runtimeTarget: 'windows' | 'wsl' | 'linux';
       version: string;
       adapterVersion: string;
       witnessSha256?: string;
@@ -1105,7 +1105,7 @@ export class CvAiStructuringService {
       return validatedRecord;
     } catch (caught) {
       const failure = safeFailure(caught, 'cv_ai_validation_failed', 'validation');
-      if (parsedProposal) await this.recordValidationStructureShape(current, parsedProposal, failure.code);
+      if (parsedProposal) await this.recordValidationStructureShape(current, parsedProposal, failure.code, caught);
       try { await this.purgeRawRun(current.agentRunId); }
       catch { return current; }
       return this.fail(current, failure);
@@ -1154,7 +1154,9 @@ export class CvAiStructuringService {
         || aiFacts.some((fact) => !expectedIds.has(fact.provenance.recognition?.suggestionId ?? ''))) {
         error('cv_ai_materialized_fact_binding_mismatch', 502, 'apply');
       }
-      if (!['windows', 'wsl'].includes(record.provider.runtimeTarget)) {
+      // Only runtimes whose provider process is attested above (Windows, WSL and the native
+      // Linux bubblewrap sandbox used in Docker) may stand behind an activated AI version.
+      if (!['windows', 'wsl', 'linux'].includes(record.provider.runtimeTarget)) {
         error('cv_ai_materialized_provider_witness_invalid', 502, 'apply');
       }
       created = await this.dependencies.imports.createAiRecognitionVersion({
@@ -1178,7 +1180,7 @@ export class CvAiStructuringService {
         },
         provider: {
           id: record.provider.id,
-          runtimeTarget: record.provider.runtimeTarget as 'windows' | 'wsl',
+          runtimeTarget: record.provider.runtimeTarget as 'windows' | 'wsl' | 'linux',
           version: record.provider.version,
           adapterVersion: record.provider.adapterVersion,
         },
@@ -1521,13 +1523,17 @@ export class CvAiStructuringService {
     record: CvAiStructuringRunRecord,
     proposal: Readonly<Record<string, unknown>>,
     failureCode: string,
+    caught?: unknown,
   ): Promise<void> {
     if (!this.dependencies.observability) return;
     const keys = Object.keys(proposal).filter((key) => /^[a-z][a-z0-9_]{0,40}$/.test(key)).slice(0, 24);
+    // Contract path of the rejection (no values), so a failed run can be located without its raw output.
+    const shape = caught && typeof caught === 'object' ? (caught as { diagnosticShape?: unknown }).diagnosticShape : undefined;
     const counters: Array<readonly [string, number]> = [
       ['keys_total', Object.keys(proposal).length],
       ['keys_logged', keys.length],
       ...keys.map((key) => [`key.${key}`, 1] as const),
+      ...(typeof shape === 'string' ? [[`at.${observabilityClass(shape)}`, 1] as const] : []),
     ];
     await this.writeShape('provider_validation_shape', failureCode, record, counters, []);
   }
